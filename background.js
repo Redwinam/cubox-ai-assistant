@@ -105,6 +105,7 @@ async function handleAnalysis(article, tabId) {
     console.log("Sending API request...");
 
     const response = await fetch(apiEndpoint, {
+      signal: AbortSignal.timeout(30000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -144,7 +145,7 @@ async function handleAnalysis(article, tabId) {
     console.error("Analysis failed:", error);
     chrome.tabs.sendMessage(tabId, {
       type: "CLASSIFICATION_ERROR",
-      error: error.message,
+      error: error.name === "TimeoutError" ? "AI 请求超时，请重试" : error.message,
     });
   }
 }
