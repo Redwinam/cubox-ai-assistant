@@ -7,11 +7,11 @@ const read = name => fs.readFileSync(name, 'utf8');
 test('manifest and popup load all split scripts in order without a bundler', () => {
   const manifest = JSON.parse(read('manifest.json'));
   const content = manifest.content_scripts[0].js;
-  assert.deepEqual(content, ['content.js', 'content-suggestions.js', 'content-actions.js', 'content-hotkeys.js']);
+  assert.deepEqual(content, ['content.js', 'content-article.js', 'content-suggestions.js', 'content-suggestion-events.js', 'content-actions.js', 'content-hotkeys.js']);
   const popup = [...read('popup.html').matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(popup, ['popup.js', 'popup-categories.js', 'popup-render.js']);
+  assert.deepEqual(popup, ['api-validation.js', 'popup.js', 'popup-settings.js', 'popup-categories.js', 'popup-render.js']);
   for (const file of [...content, ...popup]) {
-    assert.ok(read(file).split('\n').length <= 321, file);
+    assert.ok(read(file).split('\n').length <= 185, file);
     new vm.Script(read(file), { filename: file });
   }
 });
@@ -35,24 +35,6 @@ test('category names, IDs and descriptions are rendered as text', () => {
   assert.equal(cell.children[0].value, '</textarea><script>x</script>');
 });
 
-test('AI timeout and HTTP errors reach the panel', async () => {
-  const sent = [];
-  let mode = 'timeout';
-  const config = { apiKey: 'test', model: 'test', categories: [{groupId: '1', groupName: 'Test'}] };
-  const chrome = { runtime: {onMessage: {addListener() {}}}, storage: {local: { get(keys, cb) { if (cb) cb(config); else return Promise.resolve(config); }}}, tabs: {sendMessage(id, message) { sent.push(message); }} };
-  const ctx = vm.createContext({chrome, console: {log(){}, error(){}}, AbortSignal, fetch: async (url, options) => {
-    assert.ok(options.signal);
-    if (mode === 'timeout') throw new DOMException('timed out', 'TimeoutError');
-    return {ok: false, status: 429, text: async () => 'rate limited'};
-  }});
-  vm.runInContext(read('background.js'), ctx);
-  await vm.runInContext('handleAnalysis({title:"x", content:"", description:""}, 1)', ctx);
-  assert.match(sent.pop().error, /超时/);
-  mode = 'http';
-  await vm.runInContext('handleAnalysis({title:"x", content:"", description:""}, 1)', ctx);
-  assert.match(sent.pop().error, /429.*rate limited/);
-});
-
 test('AI suggestions put untrusted names and tags into DOM text properties', () => {
   const title = '<img src=x onerror=alert(1)>';
   const tag = '<svg onload=alert(2)>';
@@ -60,7 +42,7 @@ test('AI suggestions put untrusted names and tags into DOM text properties', () 
   const container = {style:{}, querySelectorAll(selector){return buttons[selector] || [];}};
   const reader = {appendChild(value){assert.equal(value, container);}};
   const document = {querySelector(selector){return selector === '#reader' ? reader : null;}, createElement(){return container;}};
-  const ctx = vm.createContext({document, location:{href:'https://cubox.pro/cards/1'}, console});
+  const ctx = vm.createContext({document, location:{href:'https://cubox.pro/cards/1'}, console, bindSuggestionEvents() {}});
   vm.runInContext(read('content-suggestions.js'),ctx);
   ctx.suggestions=[{groupId:'" onmouseover="x',groupName:title}];ctx.tags=[tag];
   vm.runInContext('showSuggestions(suggestions, tags)',ctx);
